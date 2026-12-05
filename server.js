@@ -1,6 +1,7 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db } from './db.js';
@@ -30,6 +31,8 @@ app.use((req, res, next) => {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'DENY',
+    // Browsers ignore this over plain http, so it's harmless in local testing.
+    'Strict-Transport-Security': 'max-age=31536000',
   });
   next();
 });
@@ -121,9 +124,50 @@ function serializeNote(id) {
 }
 
 // ---------- auth ----------
-const loginAttempts = new Map(); // ip -> { count, resetAt }
-const MAX_ATTEMPTS = 10;
+// Fixed-window counters of login attempts. An attempt is counted *before* the
+// (slow) password check, so a burst of parallel requests can't slip past the limit.
+function makeLimiter(max, windowMs) {
+  const m = new Map(); // key -> { count, resetAt }
+  return {
+    blocked(key) {
+      const r = m.get(key);
+      return !!r && r.resetAt > now() && r.count >= max;
+    },
+    hit(key) {
+      let r = m.get(key);
+      if (!r || r.resetAt <= now()) m.set(key, (r = { count: 0, resetAt: now() + windowMs }));
+      r.count++;
+    },
+    undo(key) {
+      const r = m.get(key);
+      if (r && r.count > 0) r.count--;
+    },
+    reset(key) {
+      m.delete(key);
+    },
+    sweep() {
+      const t = now();
+      for (const [k, r] of m) if (r.resetAt <= t) m.delete(k);
+    },
+  };
+}
 const WINDOW_MS = 15 * 60 * 1000;
+const byIp = makeLimiter(10, WINDOW_MS);    // per client IP (IPv6: per /64)
+const byUser = makeLimiter(20, WINDOW_MS);  // per username, across all IPs
+const overall = makeLimiter(100, WINDOW_MS); // all failed attempts combined
+setInterval(() => [byIp, byUser, overall].forEach((l) => l.sweep()), 60_000).unref();
+
+// One IPv6 user usually controls a whole /64, so treat it as one address.
+function ipKey(ip = '') {
+  if (ip.startsWith('::ffff:') && net.isIPv4(ip.slice(7))) return ip.slice(7);
+  if (!net.isIPv6(ip)) return ip;
+  const [head, tail] = ip.split('%')[0].split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':') + '::/64';
+}
+
 // Used so unknown usernames take as long as wrong passwords.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 
@@ -158,23 +202,26 @@ const api = express.Router();
 api.use(csrf);
 
 api.post('/login', async (req, res) => {
-  const ip = req.ip;
-  const rec = loginAttempts.get(ip);
-  if (rec && rec.resetAt > now() && rec.count >= MAX_ATTEMPTS) {
-    return bad(res, 'Too many attempts. Try again in a few minutes.', 429);
-  }
   const { username, password } = req.body || {};
   if (typeof username !== 'string' || typeof password !== 'string') return bad(res);
+  if (username.length > 100 || password.length > 1000) return bad(res);
+
+  const ipK = ipKey(req.ip);
+  const userK = username.trim().toLowerCase(); // usernames are case-insensitive
+  if (overall.blocked('all') || byIp.blocked(ipK) || byUser.blocked(userK)) {
+    return bad(res, 'Too many attempts. Try again in a few minutes.', 429);
+  }
+  overall.hit('all');
+  byIp.hit(ipK);
+  byUser.hit(userK);
 
   const user = q.userByName.get(username.trim());
   const ok = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
-  if (!user || !ok) {
-    const r = rec && rec.resetAt > now() ? rec : { count: 0, resetAt: now() + WINDOW_MS };
-    r.count++;
-    loginAttempts.set(ip, r);
-    return bad(res, 'Wrong username or password', 401);
-  }
-  loginAttempts.delete(ip);
+  if (!user || !ok) return bad(res, 'Wrong username or password', 401);
+
+  overall.undo('all');
+  byIp.reset(ipK);
+  byUser.reset(userK);
   q.sessionPurge.run(now());
 
   const token = crypto.randomBytes(32).toString('base64url');

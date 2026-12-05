@@ -51,9 +51,11 @@ sqlite3 /opt/shared-notes/data/notes.db ".backup '/var/backups/notes-$(date +%F)
 
 ## Security notes
 
-- Passwords are hashed with bcrypt (cost 12). Login is rate-limited to 10 failed attempts per IP per 15 minutes. Unknown usernames take as long to check as wrong passwords.
+- Passwords are hashed with bcrypt (cost 12). Unknown usernames take as long to check as wrong passwords.
+- Login is rate-limited over a 15-minute window: 10 failed attempts per IP (IPv6 counted per /64), 20 per username, and 100 in total. Attempts are counted before the password check, so parallel requests can't get past the limit. The counters are in memory and reset when the server restarts. If the per-username or overall limit is hit, real users may also be blocked from signing in for up to 15 minutes. Existing sessions aren't affected.
 - Session tokens are random 256-bit values, stored hashed. The cookie is `HttpOnly`, `Secure` and `SameSite=Lax`.
 - Write requests must carry an `X-Requested-With` header. That blocks cross-site form posts (CSRF).
+- HSTS is sent, so browsers always use HTTPS for the site.
 - There's a strict Content-Security-Policy with no inline scripts and no third-party hosts.
 - The app sends `noindex` so search engines don't list it.
 
