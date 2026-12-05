@@ -1,0 +1,28 @@
+[
+  {
+    "title": "Fresh food",
+    "items": [
+      ["Broccoli", true], ["Tomate", false], ["Palta", false], ["Pepino", true], ["Mushrooms", true],
+      ["Cilantro", true], ["Red Onion", false], ["Brown onion", false], ["Garlic", true], ["Ginger", true],
+      ["Zapallo", true], ["Banana", true], ["Seasonal fruit", false], ["Rocket lil", false], ["Spinach", false],
+      ["Tomate cherry", true], ["Pan", true], ["Limon", true], ["Albahaca", true]
+    ]
+  },
+  {
+    "title": "Supermercado",
+    "items": [
+      ["Tofu", true], ["Choricito", true], ["Falafel", true], ["Queso coles", true], ["Butter", true],
+      ["Eggs", false], ["Yogurt", true], ["Queso cottage", true], ["Feta cheese", true], ["Beetroot", true],
+      ["Vinagre rojo", true], ["Pan de completo", true], ["Roti", true], ["Hash browns", true],
+      ["Frozen fruit", true], ["Dry Peas", true], ["Broad beans", true], ["Leche avena si o si", false],
+      ["Sushi rice", true], ["Nori x 1", false], ["Coffee cups if on sale", true]
+    ]
+  },
+  {
+    "title": "Asian market",
+    "items": [
+      ["Sesame oil", true], ["Sushi rice", true], ["Rice vinegar", true], ["Fried shallots", false],
+      ["Dry mushies", false], ["Seaweed", false], ["Inari pockets", false], ["Esterilla (pa enrollar)", false]
+    ]
+  }
+]

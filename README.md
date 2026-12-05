@@ -1,0 +1,87 @@
+# Shared notes
+
+A tiny private notes app for two people. Mainly a shared shopping checklist.
+
+- **Checklists**: tap the box to check an item. "To get" shows only unchecked items, for use in the shop. Tapping an item there checks it off, and you get a few seconds to undo.
+- **The usual flow**: keep every regular item on the list, checked. Before shopping, uncheck what you need. In the shop, use "To get" and check things off as you go.
+- **Editing**: tap an item's text to edit it. Enter adds a new item below it, Backspace on an empty item deletes it, and clearing the text deletes the item. Drag the ⠿ handle to reorder.
+- **Importing**: paste several lines into "Add item" to add one item per line. Lines like `- [x] Milk`, `☑ Milk` or `✓ Milk` come in already checked.
+- **Text notes**: plain text that saves as you type.
+- **Sync**: every change saves straight away. Each open page checks for the other person's changes every 4 seconds, and again when you come back to the tab. Two people editing the same item at the same time: the last edit wins.
+- **Auth**: username and password. Only users created on the server can sign in. There's no sign-up page. Sessions last a year.
+
+Stack: Node ≥ 20, Express 5, SQLite (better-sqlite3), vanilla JS front end with no build step. SortableJS handles drag-to-reorder.
+
+## Run locally
+
+```bash
+npm install
+npm run add-user -- brian          # prompts for a password (min 10 chars)
+npm run seed                       # optional: load the starting lists
+COOKIE_SECURE=false npm start      # http://127.0.0.1:3000
+```
+
+`COOKIE_SECURE=false` is only for plain-http local testing. In production, leave it unset and serve over HTTPS.
+
+## Deploy
+
+1. Copy the project to the server, e.g. `/opt/shared-notes`, then run `npm ci --omit=dev`.
+2. Create the two users: `npm run add-user -- <name>` for each person. Running it again for an existing user resets their password and signs them out everywhere.
+3. Optional: run `npm run seed` to load the starting lists (Fresh food, Supermercado, Asian market) from `scripts/seed-data.json`. It does nothing if notes already exist.
+4. Run it as a service. See `deploy/shared-notes.service`, which is a systemd unit.
+5. Put it behind HTTPS on a subdomain. See `deploy/Caddyfile.example` and `deploy/nginx.example.conf`.
+6. On each phone, open the site and use "Add to Home Screen". It opens like an app.
+
+### Configuration (environment variables)
+
+| Var | Default | |
+|---|---|---|
+| `PORT` | `3000` | |
+| `HOST` | `127.0.0.1` | Listen on localhost only and let the reverse proxy face the internet. |
+| `DB_PATH` | `./data/notes.db` | SQLite file. |
+| `COOKIE_SECURE` | `true` | Set `false` only for local http. |
+
+### Backups
+
+All data is in one SQLite file. For a safe online copy:
+
+```bash
+sqlite3 /opt/shared-notes/data/notes.db ".backup '/var/backups/notes-$(date +%F).db'"
+```
+
+## Security notes
+
+- Passwords are hashed with bcrypt (cost 12). Login is rate-limited to 10 failed attempts per IP per 15 minutes. Unknown usernames take as long to check as wrong passwords.
+- Session tokens are random 256-bit values, stored hashed. The cookie is `HttpOnly`, `Secure` and `SameSite=Lax`.
+- Write requests must carry an `X-Requested-With` header. That blocks cross-site form posts (CSRF).
+- There's a strict Content-Security-Policy with no inline scripts and no third-party hosts.
+- The app sends `noindex` so search engines don't list it.
+
+## Files
+
+```
+server.js            API + static files
+db.js                SQLite schema
+public/              front end (index.html, app.js, api.js, styles.css, icons)
+scripts/add-user.js  create user / reset password
+scripts/seed.js + seed-data.json   starting lists
+scripts/build-preview.js + mock-api.js   build a standalone preview.html (not needed in production)
+deploy/              systemd + reverse proxy examples
+```
+
+## API (all JSON, under `/api`)
+
+`POST /login`, `POST /logout`, `GET /me`,
+`GET /notes`, `POST /notes`, `GET|PATCH|DELETE /notes/:id`,
+`POST /notes/:id/items` (`{items:[{id,text,checked}], afterId?}`), `PATCH|DELETE /items/:id`,
+`PUT /notes/:id/order` (`{ids}`), `POST /notes/:id/check-all` (`{checked}`).
+
+The client generates IDs (UUIDs), so a retried create never makes a duplicate. Each note has a `rev` counter that goes up on every change. Clients compare it to decide whether to redraw.
+
+## Ideas for later
+
+- Folders or tags, if there are ever more than a handful of notes
+- Sections inside a list (e.g. "Fruit & veg", "Pantry")
+- Offline queue, so changes made with no signal sync later
+- Push updates (SSE) instead of polling
+- Passkeys

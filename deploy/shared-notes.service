@@ -1,0 +1,28 @@
+# /etc/systemd/system/shared-notes.service
+# sudo systemctl daemon-reload && sudo systemctl enable --now shared-notes
+[Unit]
+Description=Shared notes
+After=network.target
+
+[Service]
+Type=simple
+User=notes
+Group=notes
+WorkingDirectory=/opt/shared-notes
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOST=127.0.0.1
+Environment=DB_PATH=/opt/shared-notes/data/notes.db
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=3
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/shared-notes/data
+
+[Install]
+WantedBy=multi-user.target
