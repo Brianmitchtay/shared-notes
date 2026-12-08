@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { db } from '../db.js';
 
 const force = process.argv.includes('--force');
-const count = db.prepare('SELECT COUNT(*) AS c FROM notes').get().c;
+const count = db.prepare('SELECT COUNT(*) AS c FROM notes WHERE role IS NULL').get().c;
 if (count && !force) {
   console.log(`There are already ${count} notes, so nothing was added. Use --force to add the lists anyway.`);
   process.exit(0);

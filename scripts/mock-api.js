@@ -2,7 +2,7 @@
 // Same functions as public/api.js; data lives in localStorage on this device.
 window.SN_PREVIEW = true;
 window.API = (() => {
-  const KEY = 'sn-preview-v2';
+  const KEY = 'sn-preview-v3';
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
   const t0 = Date.now();
 
@@ -18,7 +18,11 @@ window.API = (() => {
       updated_at: t0 - 3 * 86400 * 1000, updated_by: 'brian',
       body: 'Text notes work too, for anything that isn\u2019t a checklist.',
     };
-    return { user: null, notes: [...lists, demo] };
+    const requests = {
+      id: id(), title: 'Feature requests', kind: 'list', body: '', rev: 1, role: 'requests', todo_label: 'Open',
+      updated_at: t0, updated_by: null, items: [],
+    };
+    return { user: null, notes: [...lists, demo, requests] };
   }
 
   let db = null;
@@ -36,36 +40,48 @@ window.API = (() => {
     }
     return [null, -1];
   };
+  const requestsId = () => db.notes.find((n) => n.role === 'requests').id;
   const bump = (n) => { n.rev++; n.updated_at = Date.now(); n.updated_by = db.user; save(); return { rev: n.rev }; };
 
   return {
-    me: () => (db.user ? ok({ username: db.user }) : fail(401, 'Not signed in')),
+    me: () => (db.user ? ok({ username: db.user, requestsId: requestsId() }) : fail(401, 'Not signed in')),
     login: (u, p) => {
       if (!u || !p) return fail(401, 'Enter a username and password');
       db.user = u; save();
-      return ok({ username: u });
+      return ok({ username: u, requestsId: requestsId() });
     },
     logout: () => { db.user = null; save(); return ok({ ok: true }); },
-    listNotes: () => ok(db.notes.map((n) => ({
+    listNotes: () => ok(db.notes.filter((n) => !n.role).map((n) => ({
       id: n.id, title: n.title, kind: n.kind, rev: n.rev, updated_at: n.updated_at, updated_by: n.updated_by,
       snippet: (n.body || '').slice(0, 140),
       item_count: (n.items || []).length,
       todo_count: (n.items || []).filter((i) => !i.checked && i.text).length,
+      tags: [...(n.tags || [])].sort(), todo_label: n.todo_label || null, color: n.color || null,
     }))),
     createNote: ({ id: nid, title, kind }) => {
-      const n = { id: nid, title, kind, body: '', rev: 1, updated_at: Date.now(), updated_by: db.user };
+      const n = { id: nid, title, kind, body: '', rev: 1, updated_at: Date.now(), updated_by: db.user, tags: [] };
       if (kind === 'list') n.items = [];
       db.notes.unshift(n); save();
       return ok(n);
     },
-    getNote: (nid) => (find(nid) ? ok(find(nid)) : fail(404)),
+    getNote: (nid) => (find(nid) ? ok({ tags: [], role: null, todo_label: null, color: null, ...find(nid) }) : fail(404)),
     updateNote: (nid, patch) => {
       const n = find(nid); if (!n) return fail(404);
       if (patch.title !== undefined) n.title = patch.title;
       if (patch.body !== undefined) n.body = patch.body;
+      if (patch.todo_label !== undefined) n.todo_label = (patch.todo_label || '').trim() || null;
+      if (patch.color !== undefined) n.color = patch.color || null;
+      if (patch.tags !== undefined) {
+        const seen = new Set();
+        n.tags = patch.tags.map((t) => String(t).trim().slice(0, 30))
+          .filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase())).sort();
+        return ok({ ...bump(n), tags: n.tags });
+      }
       return ok(bump(n));
     },
-    deleteNote: (nid) => { db.notes = db.notes.filter((n) => n.id !== nid); save(); return ok({ ok: true }); },
+    deleteNote: (nid) => {
+      if (find(nid)?.role) return fail(400, "This list can't be deleted");
+      db.notes = db.notes.filter((n) => n.id !== nid); save(); return ok({ ok: true }); },
     addItems: (nid, items, afterId) => {
       const n = find(nid); if (!n) return fail(404);
       const pos = afterId ? n.items.findIndex((i) => i.id === afterId) : -1;

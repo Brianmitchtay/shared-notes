@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -49,3 +50,49 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS items_note ON items(note_id, position);
   CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 `);
+
+// ---------- migrations ----------
+// Append only: each runs once, in order, tracked by PRAGMA user_version.
+// Never edit or reorder one that has already been deployed.
+const migrations = [
+  // 1: feature-request list, renamable "To get" tab, tags.
+  () => {
+    db.exec(`
+      ALTER TABLE notes ADD COLUMN role TEXT;        -- 'requests' for the feature-request list, else NULL
+      ALTER TABLE notes ADD COLUMN todo_label TEXT;  -- custom name for the "To get" tab
+      CREATE UNIQUE INDEX notes_role ON notes(role) WHERE role IS NOT NULL;
+      CREATE TABLE note_tags (
+        note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        tag     TEXT NOT NULL COLLATE NOCASE,
+        PRIMARY KEY (note_id, tag)
+      );
+    `);
+    // Requests were kept in an ordinary list called "App ideas" before this
+    // existed: adopt it as the requests list.
+    db.prepare(`
+      UPDATE notes SET role = 'requests', title = 'Feature requests', todo_label = 'Open'
+      WHERE id = (SELECT id FROM notes WHERE kind = 'list' AND title = 'App ideas' ORDER BY updated_at DESC LIMIT 1)
+    `).run();
+  },
+  // 2: note colors (a name from COLORS in server.js, or NULL).
+  () => {
+    db.exec('ALTER TABLE notes ADD COLUMN color TEXT');
+  },
+];
+
+const version = db.pragma('user_version', { simple: true });
+for (let i = version; i < migrations.length; i++) {
+  db.transaction(() => {
+    migrations[i]();
+    db.pragma(`user_version = ${i + 1}`);
+  })();
+}
+
+// There is always exactly one requests list.
+if (!db.prepare("SELECT 1 FROM notes WHERE role = 'requests'").get()) {
+  const t = Date.now();
+  db.prepare(`
+    INSERT INTO notes (id, title, kind, body, position, created_at, updated_at, role, todo_label)
+    VALUES (?, 'Feature requests', 'list', '', 0, ?, ?, 'requests', 'Open')
+  `).run(crypto.randomUUID(), t, t);
+}

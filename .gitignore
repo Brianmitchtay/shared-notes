@@ -3,3 +3,4 @@ data/
 preview.html
 *.db
 *.db-*
+backups/

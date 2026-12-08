@@ -7,6 +7,11 @@ A tiny private notes app for two people. Mainly a shared shopping checklist.
 - **Editing**: tap an item's text to edit it. Enter adds a new item below it, Backspace on an empty item deletes it, and clearing the text deletes the item. Drag the ⠿ handle to reorder.
 - **Importing**: paste several lines into "Add item" to add one item per line. Lines like `- [x] Milk`, `☑ Milk` or `✓ Milk` come in already checked.
 - **Text notes**: plain text that saves as you type.
+- **Note properties** (⋯ → Note properties):
+  - **Color**: tints the note's card on the home screen, so a group of notes stands out together.
+  - **Tags**: filter chips on the home screen show one tag at a time. A note made while a filter is on gets that tag.
+  - **Tab name** (lists only): rename the "To get" tab, e.g. "To watch" or "To do". The card subtitle uses it too ("3 to watch · 9 items"). Clear it to go back to "To get".
+- **Feature requests**: the bug icon on the home screen opens a list of ideas and bugs for the app. It's kept off the main list. Unchecked means open, and drag to set priority.
 - **Sync**: every change saves straight away. Each open page checks for the other person's changes every 4 seconds, and again when you come back to the tab. Two people editing the same item at the same time: the last edit wins.
 - **Auth**: username and password. Only users created on the server can sign in. There's no sign-up page. Sessions last a year.
 
@@ -23,7 +28,11 @@ COOKIE_SECURE=false npm start      # http://127.0.0.1:3000
 
 `COOKIE_SECURE=false` is only for plain-http local testing. In production, leave it unset and serve over HTTPS.
 
-## Deploy
+## Updating the live site
+
+After the first install, deploys come from GitHub. Push to `main`, then run `ssh <server> 'sh /opt/shared-notes/scripts/deploy.sh'`. See CLAUDE.md for the whole flow, from pulling the data to reviewing on localhost to deploying.
+
+## First install
 
 1. Copy the project to the server, e.g. `/opt/shared-notes`, then run `npm ci --omit=dev`.
 2. Create the two users: `npm run add-user -- <name>` for each person. Running it again for an existing user resets their password and signs them out everywhere.
@@ -68,6 +77,8 @@ public/              front end (index.html, app.js, api.js, styles.css, icons)
 scripts/add-user.js  create user / reset password
 scripts/seed.js + seed-data.json   starting lists
 scripts/build-preview.js + mock-api.js   build a standalone preview.html (not needed in production)
+scripts/pull-db.sh   copy a snapshot of the live DB to this machine (backups/ + data/notes.db)
+scripts/deploy.sh    run on the server: pull main from GitHub, snapshot the DB, restart
 deploy/              systemd + reverse proxy examples
 ```
 
@@ -76,13 +87,13 @@ deploy/              systemd + reverse proxy examples
 `POST /login`, `POST /logout`, `GET /me`,
 `GET /notes`, `POST /notes`, `GET|PATCH|DELETE /notes/:id`,
 `POST /notes/:id/items` (`{items:[{id,text,checked}], afterId?}`), `PATCH|DELETE /items/:id`,
-`PUT /notes/:id/order` (`{ids}`), `POST /notes/:id/check-all` (`{checked}`).
+`PUT /notes/:id/order` (`{ids}`), `POST /notes/:id/check-all` (`{checked}`),
+`PATCH /notes/:id` also takes `todo_label`, `color` (one of red, orange, yellow, green, teal, blue, purple, pink, or null) and `tags` (the full set). `/me` and `/login` return `requestsId`, the id of the feature-request list. That list is left out of `GET /notes` and can't be deleted.
 
 The client generates IDs (UUIDs), so a retried create never makes a duplicate. Each note has a `rev` counter that goes up on every change. Clients compare it to decide whether to redraw.
 
 ## Ideas for later
 
-- Folders or tags, if there are ever more than a handful of notes
 - Sections inside a list (e.g. "Fruit & veg", "Pantry")
 - Offline queue, so changes made with no signal sync later
 - Push updates (SSE) instead of polling

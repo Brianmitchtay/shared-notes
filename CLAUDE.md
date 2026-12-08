@@ -2,22 +2,30 @@
 
 This is a small private notes / shopping-list app for Brian and his wife. See README.md for features, config and the API.
 
-## Deploying to Brian's VPS
+## The update flow
 
-Brian publishes projects by having Claude push them to his server under a new subdomain. To deploy this one:
+The app is live at https://notes.brianmt.blog on Brian's VPS (`ssh Contabo-VPS`; Ubuntu, nginx + certbot, systemd unit `shared-notes`, code in `/opt/shared-notes` as a git checkout of `main`, data in `/opt/shared-notes/data` owned by user `notes`). Brian and his wife add requests in the app itself: the bug icon on the home screen opens the "Feature requests" list (the note with `role = 'requests'`). Unchecked = open, checked = done, order = priority.
 
-1. Ask Brian which subdomain to use, if he hasn't said.
-2. Check what the server already runs: Node version (needs ≥ 20), and which reverse proxy (Caddy or nginx) and how TLS is handled. Follow the conventions you find there over the examples in `deploy/`.
-3. Copy the project, excluding `node_modules/`, `data/` and `preview.html`. Run `npm ci --omit=dev` on the server. better-sqlite3 normally uses a prebuilt binary; if that fails, install the build tools (`build-essential python3`).
-4. Install the systemd unit from `deploy/shared-notes.service`. Adjust the user and paths, and pick a free port if 3000 is taken.
-5. Add the proxy config. The app listens on 127.0.0.1 only.
-6. Create users with `npm run add-user -- <name>`. **Brian or his wife should type their own passwords.** Run it in an interactive SSH session for them, or have them run it. Never put real passwords in files, commands or chat.
-7. Run `npm run seed` once to load the starting lists, unless Brian says not to.
-8. Smoke test: `curl -sI https://<subdomain>/` should return 200 with the CSP header, and `GET /api/me` should return 401.
-9. Optional: set up a daily `sqlite3 .backup` cron job (see README).
+When Brian asks to "run the update flow" or work through the requests:
+
+1. **Pull the live data**: `scripts/pull-db.sh` (stop the local server first). It saves a snapshot to `backups/` and copies it to `data/notes.db`. Read-only on the server.
+2. **Read the open requests**:
+   `sqlite3 data/notes.db "SELECT i.text FROM items i JOIN notes n ON n.id = i.note_id WHERE n.role = 'requests' AND i.checked = 0 ORDER BY i.position"`
+   Only read the requests list. The other notes are personal; don't read them unless a request needs it.
+3. **Implement** on the local copy. Schema changes go in the `migrations` list in `db.js` (append only, never edit a deployed one). Check that they run cleanly on a copy of the pulled database, twice. Update `scripts/mock-api.js` if the API changes.
+4. **Run locally for Brian to review**: `COOKIE_SECURE=false npm start`, then http://127.0.0.1:3000. The pulled DB has the real accounts; to test the API yourself, add a local-only user with `NEW_PASSWORD=... node scripts/add-user.js test` (this only touches the local copy).
+5. **After Brian approves**, commit and push to `main`.
+6. **Deploy**: `ssh Contabo-VPS 'sh /opt/shared-notes/scripts/deploy.sh'`. It refuses if the server checkout has local edits, fast-forwards to `origin/main`, snapshots the database to `data/backups/`, runs `npm ci` if dependencies changed, restarts, and checks the app came up. Then check `curl -s https://notes.brianmt.blog/api/me` returns 401.
+7. Tell Brian which requests are done. **They check them off in the app themselves.** Never write to the live database directly.
+
+SSH permissions: Claude may run the pull and the deploy, but deploys only after Brian has OK'd the localhost version. Other server changes (packages, nginx, users, cron) go to Brian as commands to run. Brian plans a restricted SSH user for Claude; when it exists, use its alias instead of `Contabo-VPS`.
+
+User passwords: `sudo -u notes node scripts/add-user.js <name>` on the server, typed by the person themselves. Never put real passwords in files, commands or chat.
 
 ## Conventions
 
 - No build step. The front end is plain JS in `public/`. Keep it that way unless there's a strong reason.
 - `scripts/build-preview.js` builds a standalone `preview.html` against the in-browser mock API (`scripts/mock-api.js`). If you change the API surface in `public/api.js`, update the mock too.
+- Sheets (`sheet`, `ask` in app.js) replace confirm()/prompt(). A sheet action can be `{ node }` to embed a form, as in `propertiesMenu`.
+- Note colors are listed in three places that must match: `COLORS` in server.js and app.js, and the `.c-*` classes in styles.css.
 - The CSP disallows inline scripts and styles (set styles from JS via `el.style`, not `setAttribute('style')`).
