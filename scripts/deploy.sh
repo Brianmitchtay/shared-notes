@@ -1,12 +1,20 @@
 #!/bin/sh
 # Runs ON THE SERVER: updates /opt/shared-notes to the latest main on GitHub,
 # snapshots the database, installs dependencies if they changed, restarts.
-#   From your Mac:  ssh Contabo-VPS 'sh /opt/shared-notes/scripts/deploy.sh'
+#   From your Mac:  ssh Contabo-Notes 'sh /opt/shared-notes/scripts/deploy.sh'
+#   As root:        sudo -u notes sh /opt/shared-notes/scripts/deploy.sh
+# Runs as the app user `notes`, which owns /opt/shared-notes and may only
+# `sudo systemctl restart shared-notes` and read the app's log
+# (/etc/sudoers.d/shared-notes).
 # Everything is inside main() so the shell has read the whole file before
 # `git merge` can replace it.
 set -eu
 
 main() {
+  if [ "$(id -un)" != notes ]; then
+    echo "Run this as notes: sudo -u notes sh $0" >&2
+    exit 1
+  fi
   APP=/opt/shared-notes
   cd "$APP"
 
@@ -28,7 +36,7 @@ main() {
 
   # Snapshot before restarting, since the new version may migrate the database.
   # Keeps the 20 newest snapshots.
-  sudo -u notes node -e '
+  node -e '
     const fs = require("fs");
     fs.mkdirSync("data/backups", { recursive: true });
     const name = "data/backups/pre-deploy-" + new Date().toISOString().replace(/[:.]/g, "-") + ".db";
@@ -42,7 +50,7 @@ main() {
     npm ci --omit=dev --no-audit --no-fund
   fi
 
-  systemctl restart shared-notes
+  sudo systemctl restart shared-notes
   for i in 1 2 3 4 5 6 7 8 9 10; do
     if curl -fs -o /dev/null http://127.0.0.1:3000/; then
       echo "Deployed $(git log -1 --format='%h %s'). The app is up."
@@ -51,8 +59,8 @@ main() {
     sleep 1
   done
   echo "The app didn't come back up. Recent log:" >&2
-  journalctl -u shared-notes -n 30 --no-pager >&2
-  echo "To roll back: git -C $APP reset --hard $before && systemctl restart shared-notes" >&2
+  sudo journalctl -u shared-notes -n 50 --no-pager >&2
+  echo "To roll back: git -C $APP reset --hard $before && sudo systemctl restart shared-notes" >&2
   echo "(and restore the snapshot above if the database was migrated)" >&2
   exit 1
 }

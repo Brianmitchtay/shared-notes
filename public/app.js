@@ -16,7 +16,9 @@
     editing: false,  // a text field in the note has focus
     dragging: false,
     focusTitle: false,
+    net: { online: true, pending: 0 }, // from API.onStatus
   };
+  const APP_NAME = 'Familia';
 
   // ---------- tiny DOM helpers ----------
   function el(tag, props = {}, ...kids) {
@@ -169,7 +171,7 @@
       },
     },
       el('div', { class: 'logo' }, icon('check')),
-      el('h1', {}, 'Notes'),
+      el('h1', {}, APP_NAME),
       PREVIEW && el('p', { class: 'hint' }, 'Preview: any username and password works.'),
       u, p, msg, btn);
     root.replaceChildren(el('main', { class: 'login-wrap' }, form));
@@ -207,24 +209,50 @@
     for (const n of notes) for (const t of n.tags || []) if (!seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
     return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   }
-  // The tag filter chosen on this device, if that tag still exists.
-  function currentTag() {
-    const t = store.get('sn-tag', '');
-    return allTags(state.notes).find((x) => sameTag(x, t)) || '';
+  const usedColors = (notes) => COLORS.filter((c) => notes.some((n) => n.color === c));
+
+  // The home-screen filter chosen on this device: any number of colors and
+  // tags. A note shows if it matches any of them. Choices that no longer exist
+  // (a tag nobody uses any more) are dropped.
+  function currentFilter() {
+    let saved;
+    try { saved = JSON.parse(store.get('sn-filter', 'null')); } catch { /* ignore */ }
+    if (!saved) { const t = store.get('sn-tag', ''); saved = { colors: [], tags: t ? [t] : [] }; } // older single-tag filter
+    const tags = allTags(state.notes);
+    const colors = usedColors(state.notes);
+    return {
+      colors: (saved.colors || []).filter((c) => colors.includes(c)),
+      tags: tags.filter((t) => (saved.tags || []).some((x) => sameTag(x, t))),
+    };
   }
+  const setFilter = (f) => store.set('sn-filter', JSON.stringify(f));
+  const filterActive = (f) => f.colors.length + f.tags.length > 0;
+  const matchesFilter = (n, f) => !filterActive(f)
+    || f.colors.includes(n.color) || (n.tags || []).some((t) => f.tags.some((x) => sameTag(x, t)));
 
   function renderHome() {
     const tags = allTags(state.notes);
-    const tag = currentTag();
-    const shown = tag ? state.notes.filter((n) => (n.tags || []).some((t) => sameTag(t, tag))) : state.notes;
-    const chip = (label, value) => el('button', {
-      class: 'chip', 'aria-pressed': String(sameTag(tag, value)),
-      onclick: () => { store.set('sn-tag', value); renderHome(); },
-    }, label);
+    const colors = usedColors(state.notes);
+    const filter = currentFilter();
+    const shown = state.notes.filter((n) => matchesFilter(n, filter));
+    const toggleIn = (arr, v, same = (a, b) => a === b) =>
+      arr.some((x) => same(x, v)) ? arr.filter((x) => !same(x, v)) : [...arr, v];
+    const chip = (props, ...kids) => el('button', { class: 'chip', ...props }, ...kids);
+    const chips = [
+      chip({ 'aria-pressed': String(!filterActive(filter)), onclick: () => { setFilter({ colors: [], tags: [] }); renderHome(); } }, 'All'),
+      ...colors.map((c) => chip({
+        class: `chip color-chip c-${c}`, 'aria-label': c, 'aria-pressed': String(filter.colors.includes(c)),
+        onclick: () => { setFilter({ ...filter, colors: toggleIn(filter.colors, c) }); renderHome(); },
+      }, el('span', { class: 'dot' }))),
+      ...tags.map((t) => chip({
+        'aria-pressed': String(filter.tags.some((x) => sameTag(x, t))),
+        onclick: () => { setFilter({ ...filter, tags: toggleIn(filter.tags, t, sameTag) }); renderHome(); },
+      }, t)),
+    ];
 
     const list = el('div', { class: 'notes' });
     if (!shown.length) {
-      list.append(el('p', { class: 'empty' }, tag ? `No notes tagged “${tag}”.` : 'No notes yet. Tap + to start one.'));
+      list.append(el('p', { class: 'empty' }, filterActive(filter) ? 'No notes match this filter.' : 'No notes yet. Tap + to start one.'));
     }
     for (const n of shown) {
       list.append(el('a', { class: 'card' + (n.color ? ` c-${n.color}` : ''), href: `#/n/${n.id}` },
@@ -236,13 +264,13 @@
     }
     root.replaceChildren(
       el('header', { class: 'bar' },
-        el('h1', { class: 'bar-title' }, 'Notes'),
+        el('h1', { class: 'bar-title' }, APP_NAME),
+        netBadge(),
         state.requestsId && el('a', { class: 'icon-btn', href: `#/n/${state.requestsId}`, 'aria-label': 'Feature requests' }, icon('bug')),
         el('button', { class: 'icon-btn', 'aria-label': 'Account', onclick: accountMenu }, icon('more'))),
       el('main', { class: 'page' },
         PREVIEW && el('p', { class: 'preview-note' }, 'Preview. Changes are saved on this device only.'),
-        tags.length > 0 && el('nav', { class: 'chips', 'aria-label': 'Filter by tag' },
-          chip('All', ''), tags.map((t) => chip(t, t))),
+        chips.length > 1 && el('nav', { class: 'chips', 'aria-label': 'Filter by color or tag' }, chips),
         list),
       el('button', { class: 'fab', 'aria-label': 'New note', onclick: newNoteMenu }, icon('plus')));
   }
@@ -250,7 +278,12 @@
   function accountMenu() {
     sheet(`Signed in as ${state.user}`, [{
       label: 'Sign out',
-      run: async () => { await API.logout().catch(() => {}); state.user = null; location.hash = ''; route(); },
+      run: async () => {
+        try { await API.logout(); } catch (e) {
+          if (e.offline) return toast("You're offline. Sign out once you're connected.");
+        }
+        state.user = null; location.hash = ''; route();
+      },
     }]);
   }
 
@@ -263,10 +296,15 @@
 
   async function createNote(kind) {
     const id = uid();
-    const tag = currentTag();
+    const filter = currentFilter();
     const ok = await call(() => API.createNote({ id, title: '', kind }));
     if (!ok) return;
-    if (tag) await call(() => API.updateNote(id, { tags: [tag] })); // new notes join the list being viewed
+    // A new note gets the filter's tags (and its color, if just one is chosen),
+    // so it shows in the list being viewed.
+    const patch = {};
+    if (filter.tags.length) patch.tags = filter.tags;
+    if (filter.colors.length === 1) patch.color = filter.colors[0];
+    if (Object.keys(patch).length) await call(() => API.updateNote(id, patch));
     state.focusTitle = true;
     location.hash = `#/n/${id}`;
   }
@@ -287,7 +325,8 @@
       renderNote();
     } catch (e) {
       if (e.status === 401) { state.user = null; return route(); }
-      toast(e.status === 404 ? 'That note no longer exists.' : "Couldn't load the note.");
+      toast(e.status === 404 ? 'That note no longer exists.'
+        : e.offline ? "You're offline, and this note isn't saved on this device yet." : "Couldn't load the note.");
       location.hash = '';
     }
   }
@@ -320,12 +359,13 @@
     state.refs = { title };
 
     const header = el('header', { class: 'bar' },
-      backButton(), title,
+      backButton(), title, netBadge(),
       el('button', { class: 'icon-btn', 'aria-label': 'Note options', onclick: noteMenu }, icon('more')));
 
     const main = n.kind === 'list' ? listBody() : textBody();
     root.replaceChildren(header, main);
     if (n.kind === 'text') autosize(state.refs.ta);
+    else autosizeItems();
     if (state.focusTitle) { state.focusTitle = false; title.focus(); }
   }
 
@@ -448,10 +488,17 @@
 
   // ----- text notes -----
   function autosize(ta) {
-    if (!ta) return;
+    if (!ta || !ta.isConnected) return;
     ta.style.height = 'auto';
     ta.style.height = ta.scrollHeight + 'px';
   }
+  // List items and the add box are one-line textareas that grow, so long
+  // items wrap instead of running off the side.
+  function autosizeItems() {
+    state.refs.ul?.querySelectorAll('.item-text').forEach(autosize);
+    autosize(state.refs.add);
+  }
+  window.addEventListener('resize', () => { if (state.view === 'note') autosizeItems(); });
 
   function textBody() {
     const n = state.note;
@@ -485,10 +532,10 @@
 
     const ul = el('ul', { class: 'items' });
     const isRequests = n.role === 'requests';
-    const add = el('input', {
+    const add = el('textarea', {
       class: 'add-input', placeholder: isRequests ? 'Add a request or bug' : 'Add item', 'aria-label': 'Add item',
-      autocomplete: 'off', enterkeyhint: 'enter', maxlength: 500,
-      onkeydown: onAddKey, onpaste: onAddPaste, onblur: onAddBlur,
+      autocomplete: 'off', enterkeyhint: 'enter', maxlength: 500, rows: 1,
+      onkeydown: onAddKey, onpaste: onAddPaste, onblur: onAddBlur, oninput: onAddInput,
     });
     const addRow = el('label', { class: 'add-row' }, icon('plus'), add);
 
@@ -546,6 +593,7 @@
           : 'No items yet. Add one below.'));
     }
     ul.replaceChildren(...rows);
+    autosizeItems();
   }
 
   function rowInput(id) {
@@ -553,11 +601,15 @@
   }
 
   function itemRow(item) {
-    const input = el('input', {
+    const input = el('textarea', {
       class: 'item-text', value: item.text, 'aria-label': 'Item', autocomplete: 'off',
-      enterkeyhint: 'next', maxlength: 500,
+      enterkeyhint: 'next', maxlength: 500, rows: 1,
       onblur: () => commitText(item, input),
       onkeydown: (e) => onItemKey(e, item, input),
+      oninput: () => { // items are one line of text, however it wraps
+        if (/[\r\n]/.test(input.value)) input.value = input.value.replace(/[\r\n]+/g, ' ');
+        autosize(input);
+      },
     });
     trackEditing(input);
     const box = el('button', {
@@ -656,8 +708,20 @@
     const text = e.target.value.trim();
     if (!text) return;
     e.target.value = '';
+    autosize(e.target);
     addItemsAtEnd([{ id: uid(), text, checked: false }]);
     e.target.scrollIntoView({ block: 'nearest' });
+  }
+
+  // A line break typed or dictated into the add box adds the item, like Enter.
+  function onAddInput(e) {
+    const box = e.target;
+    if (/[\r\n]/.test(box.value)) {
+      const text = box.value.replace(/[\r\n]+/g, ' ').trim();
+      box.value = '';
+      if (text) addItemsAtEnd([{ id: uid(), text, checked: false }]);
+    }
+    autosize(box);
   }
 
   // Leaving the box with text in it (e.g. the ✓ above the iPhone keyboard,
@@ -694,7 +758,7 @@
   let polling = false;
   async function poll(force = false) {
     if (!state.user || document.hidden || polling) return;
-    const busy = state.inflight || state.editing || state.dragging || pendingSaves.size;
+    const busy = state.inflight || state.editing || state.dragging || pendingSaves.size || state.net.pending;
     if (busy && !force) return;
     polling = true;
     try {
@@ -716,6 +780,7 @@
     } catch (e) {
       if (e.status === 401) { state.user = null; route(); }
       else if (e.status === 404 && state.view === 'note') { toast('This note was deleted.'); location.hash = ''; }
+      // Offline: nothing to do; the next poll tries again.
     } finally {
       polling = false;
     }
@@ -727,6 +792,33 @@
     if (title && document.activeElement !== title) title.value = n.title;
     if (n.kind === 'list') updateList();
     else if (ta && document.activeElement !== ta) { ta.value = n.body; autosize(ta); }
+  }
+
+  // ---------- offline ----------
+  // A small badge in the top bar: "Offline" with no connection, "Syncing" while
+  // changes made offline are still on their way to the server.
+  function netBadge() {
+    const b = el('span', { class: 'net-badge', role: 'status' });
+    drawBadge(b);
+    return b;
+  }
+  function drawBadge(b) {
+    const { online, pending } = state.net;
+    const text = !online ? (pending ? `Offline · ${pending} to sync` : 'Offline') : pending ? 'Syncing…' : '';
+    b.textContent = text;
+    b.hidden = !text;
+  }
+  API.onStatus?.((s) => {
+    const wasPending = state.net.pending;
+    state.net = s;
+    document.querySelectorAll('.net-badge').forEach(drawBadge);
+    if (wasPending && !s.pending && s.online) poll(true); // everything sent: catch up with the other phone
+  });
+  // While changes are waiting, keep trying to send them.
+  setInterval(() => { if (state.net.pending && !document.hidden) API.sync?.(); }, POLL_MS * 2);
+
+  if ('serviceWorker' in navigator && !PREVIEW) {
+    navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('Service worker not registered:', e));
   }
 
   setInterval(poll, POLL_MS);
@@ -741,7 +833,7 @@
       const me = await API.me();
       state.user = me.username;
       state.requestsId = me.requestsId;
-    } catch { state.user = null; }
+    } catch { state.user = null; } // offline with no saved sign-in, too
     route();
   })();
 })();

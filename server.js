@@ -404,7 +404,12 @@ app.use('/api', (req, res) => bad(res, 'Not found', 404));
 app.get('/vendor/Sortable.min.js', (req, res) =>
   res.sendFile(path.join(__dirname, 'node_modules/sortablejs/Sortable.min.js'))
 );
-app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, 'public'), {
+  index: 'index.html',
+  maxAge: '1h',
+  // The service worker must be re-checked on every load so updates reach phones.
+  setHeaders: (res, file) => { if (file.endsWith(`${path.sep}sw.js`)) res.set('Cache-Control', 'no-cache'); },
+}));
 
 app.use((err, req, res, next) => {
   console.error(err);

@@ -1,16 +1,16 @@
 #!/bin/sh
 # Copies a consistent snapshot of the live database to this machine:
 # a timestamped backup in backups/, plus data/notes.db for running locally.
-#   scripts/pull-db.sh [ssh-host]     (default: $SN_HOST or Contabo-VPS)
+#   scripts/pull-db.sh [ssh-host]     (default: $SN_HOST or Contabo-Notes)
 # Read-only on the server. Copying notes.db directly could catch it mid-write
 # (WAL mode), so the server serializes a snapshot to stdout instead.
 set -eu
-HOST="${1:-${SN_HOST:-Contabo-VPS}}"
+HOST="${1:-${SN_HOST:-Contabo-Notes}}"
 cd "$(dirname "$0")/.."
 mkdir -p backups data
 OUT="backups/notes-$(date +%Y-%m-%d-%H%M%S).db"
 
-ssh "$HOST" 'cd /opt/shared-notes && sudo -u notes node -e "process.stdout.write(require(\"better-sqlite3\")(\"data/notes.db\", { readonly: true }).serialize())"' > "$OUT.part"
+ssh "$HOST" 'cd /opt/shared-notes && node -e "process.stdout.write(require(\"better-sqlite3\")(\"data/notes.db\", { readonly: true }).serialize())"' > "$OUT.part"
 
 if [ "$(sqlite3 "$OUT.part" 'PRAGMA integrity_check')" != "ok" ]; then
   echo "Snapshot failed its integrity check; kept as $OUT.part" >&2

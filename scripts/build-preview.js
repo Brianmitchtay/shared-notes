@@ -13,7 +13,7 @@ const html = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Notes (preview)</title>
+<title>Familia (preview)</title>
 <link rel="icon" href="${icon}">
 <style>
 ${read('public/styles.css')}

@@ -4,7 +4,7 @@ This is a small private notes / shopping-list app for Brian and his wife. See RE
 
 ## The update flow
 
-The app is live at https://notes.brianmt.blog on Brian's VPS (`ssh Contabo-VPS`; Ubuntu, nginx + certbot, systemd unit `shared-notes`, code in `/opt/shared-notes` as a git checkout of `main`, data in `/opt/shared-notes/data` owned by user `notes`). Brian and his wife add requests in the app itself: the bug icon on the home screen opens the "Feature requests" list (the note with `role = 'requests'`). Unchecked = open, checked = done, order = priority.
+The app is live at https://notes.brianmt.blog on Brian's VPS (Ubuntu, nginx + certbot, systemd unit `shared-notes`, code in `/opt/shared-notes` as a git checkout of `main`, data in `/opt/shared-notes/data`). Everything in `/opt/shared-notes` belongs to the app user `notes`, which the service runs as. Its unit only lets the running app write `data/`. Brian and his wife add requests in the app itself: the bug icon on the home screen opens the "Feature requests" list (the note with `role = 'requests'`). Unchecked = open, checked = done, order = priority.
 
 When Brian asks to "run the update flow" or work through the requests:
 
@@ -15,10 +15,10 @@ When Brian asks to "run the update flow" or work through the requests:
 3. **Implement** on the local copy. Schema changes go in the `migrations` list in `db.js` (append only, never edit a deployed one). Check that they run cleanly on a copy of the pulled database, twice. Update `scripts/mock-api.js` if the API changes.
 4. **Run locally for Brian to review**: `COOKIE_SECURE=false npm start`, then http://127.0.0.1:3000. The pulled DB has the real accounts; to test the API yourself, add a local-only user with `NEW_PASSWORD=... node scripts/add-user.js test` (this only touches the local copy).
 5. **After Brian approves**, commit and push to `main`.
-6. **Deploy**: `ssh Contabo-VPS 'sh /opt/shared-notes/scripts/deploy.sh'`. It refuses if the server checkout has local edits, fast-forwards to `origin/main`, snapshots the database to `data/backups/`, runs `npm ci` if dependencies changed, restarts, and checks the app came up. Then check `curl -s https://notes.brianmt.blog/api/me` returns 401.
+6. **Deploy**: `ssh Contabo-Notes 'sh /opt/shared-notes/scripts/deploy.sh'`. It refuses if the server checkout has local edits, fast-forwards to `origin/main`, snapshots the database to `data/backups/`, runs `npm ci` if dependencies changed, restarts, and checks the app came up. Then check `curl -s https://notes.brianmt.blog/api/me` returns 401.
 7. Tell Brian which requests are done. **They check them off in the app themselves.** Never write to the live database directly.
 
-SSH permissions: Claude may run the pull and the deploy, but deploys only after Brian has OK'd the localhost version. Other server changes (packages, nginx, users, cron) go to Brian as commands to run. Brian plans a restricted SSH user for Claude; when it exists, use its alias instead of `Contabo-VPS`.
+SSH permissions: Claude uses `ssh Contabo-Notes`, which logs in as `notes` with a key only for Claude (`~/.ssh/contabo_notes_ed25519`, restricted to commands: no pty or forwarding). Through sudo, `notes` can run only `systemctl restart shared-notes` and `journalctl -u shared-notes -n 50 --no-pager` (`/etc/sudoers.d/shared-notes`). Claude may run the pull and the deploy, but deploys only after Brian has OK'd the localhost version. Other server changes (packages, nginx, users, cron) go to Brian as commands to run. `Contabo-VPS` is root: use it only when Brian asks.
 
 User passwords: `sudo -u notes node scripts/add-user.js <name>` on the server, typed by the person themselves. Never put real passwords in files, commands or chat.
 

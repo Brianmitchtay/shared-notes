@@ -1,17 +1,19 @@
 # Shared notes
 
-A tiny private notes app for two people. Mainly a shared shopping checklist.
+A tiny private notes app for two people. Mainly a shared shopping checklist. It's called "Familia" in the app (`APP_NAME` in `public/app.js`, plus `index.html` and `manifest.webmanifest`).
 
 - **Checklists**: tap the box to check an item. "To get" shows only unchecked items, for use in the shop. Tapping an item there checks it off, and you get a few seconds to undo.
 - **The usual flow**: keep every regular item on the list, checked. Before shopping, uncheck what you need. In the shop, use "To get" and check things off as you go.
-- **Editing**: tap an item's text to edit it. Enter adds a new item below it, Backspace on an empty item deletes it, and clearing the text deletes the item. Drag the ⠿ handle to reorder.
+- **Editing**: tap an item's text to edit it. Long items wrap onto several lines. Enter adds a new item below it, Backspace on an empty item deletes it, and clearing the text deletes the item. Drag the ⠿ handle to reorder.
 - **Importing**: paste several lines into "Add item" to add one item per line. Lines like `- [x] Milk`, `☑ Milk` or `✓ Milk` come in already checked.
 - **Text notes**: plain text that saves as you type.
 - **Note properties** (⋯ → Note properties):
   - **Color**: tints the note's card on the home screen, so a group of notes stands out together.
-  - **Tags**: filter chips on the home screen show one tag at a time. A note made while a filter is on gets that tag.
+  - **Tags**: shown on the card.
+- **Filter**: chips on the home screen for each color and tag in use. Choose any number; a note shows if it matches any of them. A note made while a filter is on gets its tags, and its color if just one color is chosen. Each phone remembers its own filter.
   - **Tab name** (lists only): rename the "To get" tab, e.g. "To watch" or "To do". The card subtitle uses it too ("3 to watch · 9 items"). Clear it to go back to "To get".
 - **Feature requests**: the bug icon on the home screen opens a list of ideas and bugs for the app. It's kept off the main list. Unchecked means open, and drag to set priority.
+- **Offline**: the app opens with no connection (a service worker, `public/sw.js`, keeps its files) and shows the notes as last seen. The home screen keeps a copy of every note on the phone. Changes made offline wait on the phone and go to the server, in order, once it's reachable; the top bar shows "Offline" or "Syncing" meanwhile. Signing out needs a connection, and clears the phone's copy.
 - **Sync**: every change saves straight away. Each open page checks for the other person's changes every 4 seconds, and again when you come back to the tab. Two people editing the same item at the same time: the last edit wins.
 - **Auth**: username and password. Only users created on the server can sign in. There's no sign-up page. Sessions last a year.
 
@@ -38,6 +40,7 @@ After the first install, deploys come from GitHub. Push to `main`, then run `ssh
 2. Create the two users: `npm run add-user -- <name>` for each person. Running it again for an existing user resets their password and signs them out everywhere.
 3. Optional: run `npm run seed` to load the starting lists (Fresh food, Supermercado, Asian market) from `scripts/seed-data.json`. It does nothing if notes already exist.
 4. Run it as a service. See `deploy/shared-notes.service`, which is a systemd unit.
+   It runs as the system user `notes`, which owns `/opt/shared-notes`. To deploy as that user over SSH (as `scripts/deploy.sh` expects), give it a home and shell, an `authorized_keys` and a sudoers rule allowing only `systemctl restart shared-notes` and `journalctl -u shared-notes -n 50 --no-pager`.
 5. Put it behind HTTPS on a subdomain. See `deploy/Caddyfile.example` and `deploy/nginx.example.conf`.
 6. On each phone, open the site and use "Add to Home Screen". It opens like an app.
 
