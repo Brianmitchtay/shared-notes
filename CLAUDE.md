@@ -22,10 +22,18 @@ SSH permissions: Claude uses `ssh Contabo-Notes`, which logs in as `notes` with 
 
 User passwords: `sudo -u notes node scripts/add-user.js <name>` on the server, typed by the person themselves. Never put real passwords in files, commands or chat.
 
+## Structure
+
+- Server: `server.js` mounts `routes/` (auth, notes, calendar); helpers in `lib/`. New areas get their own `routes/*.js` with their own prepared statements.
+- Front end: native ES modules, loaded by `index.html` (`app.js` is the entry). `api.js` stays a classic script that sets `window.API`, so the preview can swap in `scripts/mock-api.js`. New modules must be added to `SHELL` in `public/sw.js` (and bump `CACHE`) and to the list in `scripts/build-preview.js`.
+- The preview build concatenates the modules into one scope, so top-level names must be unique across `public/*.js` (the build fails on a clash).
+- Tests: `npm test` (node --test). Add tests for anything involving time zones, feed parsing or fetching URLs.
+- Calendar model and time storage are described at the top of `routes/calendar.js` and `lib/time.js`. Decided scope (Dec 2026): no repeating local events yet, read-only feeds (Google via the secret iCal address, no OAuth), reminders later.
+
 ## Conventions
 
 - No build step. The front end is plain JS in `public/`. Keep it that way unless there's a strong reason.
 - `scripts/build-preview.js` builds a standalone `preview.html` against the in-browser mock API (`scripts/mock-api.js`). If you change the API surface in `public/api.js`, update the mock too.
-- Sheets (`sheet`, `ask` in app.js) replace confirm()/prompt(). A sheet action can be `{ node }` to embed a form, as in `propertiesMenu`.
-- Note colors are listed in three places that must match: `COLORS` in server.js and app.js, and the `.c-*` classes in styles.css.
+- Sheets (`sheet`, `ask` in ui.js) replace confirm()/prompt(). A sheet action can be `{ node }` to embed a form, as in `propertiesMenu`; an action's `run()` can return `false` to keep the sheet open.
+- Colors (notes and calendars) are listed in three places that must match: `COLORS` in lib/util.js and public/ui.js, and the `.c-*` classes in styles.css.
 - The CSP disallows inline scripts and styles (set styles from JS via `el.style`, not `setAttribute('style')`).

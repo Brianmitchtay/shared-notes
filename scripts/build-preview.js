@@ -8,6 +8,18 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const icon = 'data:image/svg+xml;base64,' + Buffer.from(read('public/icon.svg')).toString('base64');
 
+// The front end is native ES modules. For one self-contained file, strip the
+// import lines and export keywords and run them in dependency order in one
+// scope (top-level names are unique across the modules, so this works).
+function bundle(files) {
+  const code = files.map((f) => `// ---- ${f} ----\n` + read(f)
+    .replace(/^import [^;]+;\n/gm, '')
+    .replace(/^export /gm, '')).join('\n');
+  const out = `(() => {\n'use strict';\n${code}\n})();`;
+  new Function(out); // fails here if two modules define the same top-level name
+  return out;
+}
+
 const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -27,7 +39,7 @@ window.SN_SEED = ${JSON.stringify(JSON.parse(read('scripts/seed-data.json')))};
 ${read('scripts/mock-api.js')}
 </script>
 <script>
-${read('public/app.js')}
+${bundle(['public/ui.js', 'public/core.js', 'public/notes.js', 'public/calendar.js', 'public/app.js'])}
 </script>
 </body>
 </html>

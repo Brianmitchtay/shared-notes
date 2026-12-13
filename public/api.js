@@ -198,6 +198,28 @@ window.API = (() => {
       });
     } else if ((m = url.match(/^\/notes\/([\w-]+)\/check-all$/))) {
       editNote(m[1], (n) => n.items.forEach((i) => { i.checked = !!body.checked; }));
+    } else if (url === '/events' && method === 'POST') {
+      eachEventWindow((list, overlaps) => {
+        if (overlaps(body) && !list.some((e) => e.id === body.id)) list.push(localEvent(body));
+      });
+    } else if ((m = url.match(/^\/events\/([\w-]+)$/))) {
+      // Find the event as last seen, apply the change, and put it in every
+      // window it now overlaps (it may have moved to another month).
+      let ev = null;
+      eachEventWindow((list) => { ev ||= list.find((e) => e.id === m[1]); });
+      const updated = method === 'PATCH' && ev ? localEvent({ ...ev, ...body }) : null;
+      eachEventWindow((list, overlaps) => {
+        const i = list.findIndex((e) => e.id === m[1]);
+        if (i >= 0) list.splice(i, 1);
+        if (updated && overlaps(updated)) list.push(updated);
+      });
+    } else if ((m = url.match(/^\/calendars\/([\w-]+)$/))) {
+      const cals = ls.get(CACHE + '/calendars');
+      if (cals && method === 'PATCH') ls.set(CACHE + '/calendars', cals.map((c) => (c.id === m[1] ? { ...c, ...body } : c)));
+      if (cals && method === 'DELETE') {
+        ls.set(CACHE + '/calendars', cals.filter((c) => c.id !== m[1]));
+        eachEventWindow((list) => { for (let i = list.length - 1; i >= 0; i--) if (list[i].calendar_id === m[1]) list.splice(i, 1); });
+      }
     } else if ((m = url.match(/^\/items\/([\w-]+)$/))) {
       const noteId = findItem(m[1]);
       if (noteId) editNote(noteId, (n) => {
@@ -206,6 +228,30 @@ window.API = (() => {
         else Object.assign(n.items[i], body.text !== undefined ? { text: body.text } : {}, body.checked !== undefined ? { checked: !!body.checked } : {});
       });
     }
+  }
+
+  // Runs fn(list, overlaps) on every cached window of events, saving changes.
+  // Windows are cached under their URL, e.g. sn-cache:/events?from=2026-12-01&to=2027-01-01.
+  const PAD = 14 * 3600_000; // as the server pads windows for time zones
+  function eachEventWindow(fn) {
+    for (const k of ls.keys()) {
+      const w = /^sn-cache:\/events\?from=(\d{4}-\d{2}-\d{2})&to=(\d{4}-\d{2}-\d{2})$/.exec(k);
+      if (!w) continue;
+      const from = Date.parse(w[1] + 'T00:00:00Z') - PAD;
+      const to = Date.parse(w[2] + 'T00:00:00Z') + PAD;
+      const list = ls.get(k) || [];
+      fn(list, (e) => e.start < to && e.end > from);
+      list.sort((a, b) => a.start - b.start || b.end - a.end);
+      ls.set(k, list);
+    }
+  }
+  function localEvent(e) {
+    const me = ls.get(CACHE + '/me');
+    return {
+      id: e.id, calendar_id: e.calendar_id, title: e.title || '', location: e.location || '', notes: e.notes || '',
+      all_day: !!e.all_day, start: e.start, end: e.end, tz: e.tz ?? null,
+      updated_by: me?.username || null, updated_at: Date.now(), readonly: false,
+    };
   }
 
   // The home-screen summary of a note, from its full copy (if there is one).
@@ -268,6 +314,19 @@ window.API = (() => {
     deleteItem: (id) => mutate('DELETE', `/items/${id}`),
     reorderItems: (noteId, ids) => mutate('PUT', `/notes/${noteId}/order`, { ids }),
     setAllChecked: (noteId, checked) => mutate('POST', `/notes/${noteId}/check-all`, { checked }),
+
+    // Calendar. Adding or refreshing a subscription needs the server to read
+    // the feed, so those two don't work offline (they throw { offline }).
+    listCalendars: () => get('/calendars'),
+    addCalendar: (cal) => send('POST', '/calendars', cal),
+    updateCalendar: (id, patch) => (patch.url !== undefined ? send('PATCH', `/calendars/${id}`, patch) : mutate('PATCH', `/calendars/${id}`, patch)),
+    deleteCalendar: (id) => mutate('DELETE', `/calendars/${id}`),
+    refreshCalendar: (id) => send('POST', `/calendars/${id}/refresh`, {}),
+    // Events overlapping the dates [from, to), as YYYY-MM-DD in the phone's zone.
+    listEvents: (from, to) => get(`/events?from=${from}&to=${to}`),
+    createEvent: (ev) => mutate('POST', '/events', ev),
+    updateEvent: (id, patch) => mutate('PATCH', `/events/${id}`, patch),
+    deleteEvent: (id) => mutate('DELETE', `/events/${id}`),
 
     // Offline state: { online, pending }. The callback runs on every change.
     onStatus: (f) => { listeners.add(f); f(status()); },

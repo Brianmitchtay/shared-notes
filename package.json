@@ -12,12 +12,14 @@
     "start": "node server.js",
     "add-user": "node scripts/add-user.js",
     "seed": "node scripts/seed.js",
-    "build-preview": "node scripts/build-preview.js"
+    "build-preview": "node scripts/build-preview.js",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^13.2.0",
     "express": "^5.3.0",
+    "ical.js": "^2.2.1",
     "sortablejs": "^1.15.7"
   }
 }

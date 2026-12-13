@@ -78,6 +78,48 @@ const migrations = [
   () => {
     db.exec('ALTER TABLE notes ADD COLUMN color TEXT');
   },
+  // 3: calendars and events. See lib/time.js for how times are stored.
+  () => {
+    db.exec(`
+      CREATE TABLE calendars (
+        id            TEXT PRIMARY KEY,
+        owner_id      INTEGER REFERENCES users(id) ON DELETE CASCADE, -- NULL: the shared calendar
+        name          TEXT NOT NULL,
+        color         TEXT,                     -- a name from COLORS
+        source        TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local', 'ics')),
+        url           TEXT,                     -- ics: the feed address. Often secret: never sent to the app in full.
+        etag          TEXT,                     -- ics: for "has it changed?" requests
+        last_modified TEXT,
+        synced_at     INTEGER,                  -- ics: last successful sync
+        parsed_at     INTEGER,                  -- ics: last time the whole feed was read (not "unchanged")
+        sync_error    TEXT,                     -- ics: why the last sync failed, if it did
+        position      REAL NOT NULL DEFAULT 0,
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL
+      );
+      -- Each person, and the shared calendar, has exactly one local calendar.
+      CREATE UNIQUE INDEX calendars_local ON calendars(IFNULL(owner_id, 0)) WHERE source = 'local';
+
+      CREATE TABLE events (
+        id          TEXT PRIMARY KEY,           -- local: made by the app; ics: derived from UID + start
+        calendar_id TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+        uid         TEXT,                       -- ics: the event's UID in the feed
+        title       TEXT NOT NULL DEFAULT '',
+        location    TEXT NOT NULL DEFAULT '',
+        notes       TEXT NOT NULL DEFAULT '',
+        all_day     INTEGER NOT NULL DEFAULT 0,
+        start_at    INTEGER NOT NULL,           -- UTC ms (all-day: UTC midnight of the first date)
+        end_at      INTEGER NOT NULL,           -- UTC ms, exclusive (all-day: midnight after the last date)
+        tz          TEXT,                       -- local timed events: the zone it was made in
+        created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        updated_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at  INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL
+      );
+      CREATE INDEX events_start ON events(start_at);
+      CREATE INDEX events_calendar ON events(calendar_id);
+    `);
+  },
 ];
 
 const version = db.pragma('user_version', { simple: true });
@@ -95,4 +137,22 @@ if (!db.prepare("SELECT 1 FROM notes WHERE role = 'requests'").get()) {
     INSERT INTO notes (id, title, kind, body, position, created_at, updated_at, role, todo_label)
     VALUES (?, 'Feature requests', 'list', '', 0, ?, ?, 'requests', 'Open')
   `).run(crypto.randomUUID(), t, t);
+}
+
+// There is always a shared calendar, and a personal one for each user
+// (including users added later).
+{
+  const t = Date.now();
+  const add = db.prepare(`
+    INSERT INTO calendars (id, owner_id, name, color, source, position, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'local', ?, ?, ?)`);
+  const has = db.prepare("SELECT 1 FROM calendars WHERE source = 'local' AND owner_id IS ?");
+  const personal = ['blue', 'pink', 'orange', 'purple', 'teal', 'red', 'yellow'];
+  db.transaction(() => {
+    if (!has.get(null)) add.run(crypto.randomUUID(), null, 'Shared', 'green', 0, t, t);
+    db.prepare('SELECT id, username FROM users ORDER BY id').all().forEach((u, i) => {
+      const name = u.username.charAt(0).toUpperCase() + u.username.slice(1);
+      if (!has.get(u.id)) add.run(crypto.randomUUID(), u.id, name, personal[i % personal.length], 1, t, t);
+    });
+  })();
 }

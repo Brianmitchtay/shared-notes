@@ -2,7 +2,7 @@
 // Same functions as public/api.js; data lives in localStorage on this device.
 window.SN_PREVIEW = true;
 window.API = (() => {
-  const KEY = 'sn-preview-v3';
+  const KEY = 'sn-preview-v4';
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
   const t0 = Date.now();
 
@@ -22,7 +22,18 @@ window.API = (() => {
       id: id(), title: 'Feature requests', kind: 'list', body: '', rev: 1, role: 'requests', todo_label: 'Open',
       updated_at: t0, updated_by: null, items: [],
     };
-    return { user: null, notes: [...lists, demo, requests] };
+    const calendars = [
+      { id: id(), name: 'Shared', color: 'green', source: 'local', owner: null },
+      { id: id(), name: 'Brian', color: 'blue', source: 'local', owner: 'brian' },
+      { id: id(), name: 'Wife', color: 'pink', source: 'local', owner: 'wife' },
+    ];
+    const at = (days, h, m = 0) => { const d = new Date(); d.setHours(h, m, 0, 0); d.setDate(d.getDate() + days); return d.getTime(); };
+    const events = [
+      { id: id(), calendar_id: calendars[0].id, title: 'Dinner with friends', location: '', notes: '', all_day: false, start: at(0, 18, 30), end: at(0, 21) },
+      { id: id(), calendar_id: calendars[1].id, title: 'Dentist', location: 'Main St', notes: '', all_day: false, start: at(1, 9), end: at(1, 10) },
+      { id: id(), calendar_id: calendars[2].id, title: 'Yoga', location: '', notes: '', all_day: false, start: at(1, 9, 30), end: at(1, 10, 30) },
+    ];
+    return { user: null, notes: [...lists, demo, requests], calendars, events };
   }
 
   let db = null;
@@ -113,5 +124,21 @@ window.API = (() => {
       n.items.forEach((i) => { i.checked = !!checked; });
       return ok(bump(n));
     },
+
+    // Calendar. Subscriptions need a server, so the preview can't add them.
+    listCalendars: () => ok(db.calendars.map((c) => ({ ...c, mine: c.owner === db.user, url_hint: null, synced_at: null, sync_error: null }))),
+    addCalendar: () => fail(400, 'Subscribing needs the real server; the preview can’t read feeds.'),
+    updateCalendar: (cid, patch) => { Object.assign(db.calendars.find((c) => c.id === cid) || {}, patch); save(); return ok({ ok: true }); },
+    deleteCalendar: () => fail(400, "This calendar can't be removed"),
+    refreshCalendar: () => fail(400, 'No feed'),
+    listEvents: (from, to) => {
+      const f = Date.parse(from + 'T00:00:00Z') - 14 * 3600e3;
+      const t = Date.parse(to + 'T00:00:00Z') + 14 * 3600e3;
+      return ok(db.events.filter((e) => e.start < t && e.end > f)
+        .map((e) => ({ tz: null, updated_by: db.user, updated_at: Date.now(), readonly: false, ...e })));
+    },
+    createEvent: (ev) => { if (!db.events.some((e) => e.id === ev.id)) db.events.push({ ...ev }); save(); return ok(ev); },
+    updateEvent: (eid, patch) => { Object.assign(db.events.find((e) => e.id === eid) || {}, patch); save(); return ok({ ok: true }); },
+    deleteEvent: (eid) => { db.events = db.events.filter((e) => e.id !== eid); save(); return ok({ ok: true }); },
   };
 })();

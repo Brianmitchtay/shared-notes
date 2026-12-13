@@ -16,6 +16,10 @@ if [ "$(sqlite3 "$OUT.part" 'PRAGMA integrity_check')" != "ok" ]; then
   echo "Snapshot failed its integrity check; kept as $OUT.part" >&2
   exit 1
 fi
+# Feed addresses can carry secret tokens (Google's do): keep them on the server.
+if [ "$(sqlite3 "$OUT.part" "SELECT COUNT(*) FROM sqlite_master WHERE name = 'calendars'")" = "1" ]; then
+  sqlite3 "$OUT.part" "UPDATE calendars SET url = NULL WHERE url IS NOT NULL; VACUUM;"
+fi
 mv "$OUT.part" "$OUT"
 
 # Replace the local database (and its WAL files, which belong to the old copy).

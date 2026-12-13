@@ -15,6 +15,11 @@ A tiny private notes app for two people. Mainly a shared shopping checklist. It'
 - **Feature requests**: the bug icon on the home screen opens a list of ideas and bugs for the app. It's kept off the main list. Unchecked means open, and drag to set priority.
 - **Offline**: the app opens with no connection (a service worker, `public/sw.js`, keeps its files) and shows the notes as last seen. The home screen keeps a copy of every note on the phone. Changes made offline wait on the phone and go to the server, in order, once it's reachable; the top bar shows "Offline" or "Syncing" meanwhile. Signing out needs a connection, and clears the phone's copy.
 - **Sync**: every change saves straight away. Each open page checks for the other person's changes every 4 seconds, and again when you come back to the tab. Two people editing the same item at the same time: the last edit wins.
+- **Calendar** (calendar icon on the home screen):
+  - **Tabs**: Shared, then yours, then the other person's. Shared shows every calendar; a person's tab shows the calendars they own. Everyone can see and edit every calendar.
+  - **Views**: Day; Week, which shows two days at a time and moves through the week in pairs (Mon–Tue, Tue–Wed … Sat–Sun, then the next Mon–Tue), with a dot per weekday showing where you are (tap one to jump); Month (dots per day; tap a day to list it, tap it again to open it); and List (upcoming). Swipe left or right to move, with a finger on a phone or two fingers on a laptop touchpad. Weeks start on Monday.
+  - **Events**: title, all-day or start/end times, calendar, location and notes. A new event goes in the calendar of the tab you're on. Times show in the phone's time zone; all-day events show on the same dates everywhere. No repeating events yet (repeats in subscribed calendars do show).
+  - **Subscriptions** (⋯ → Calendars & subscriptions): add a calendar feed (`.ics`, `webcal://`) for yourself or the shared calendar, e.g. a uni timetable, or a Google Calendar via its "Secret address in iCal format" (Google Calendar settings → your calendar → Integrate calendar). Read-only here, refreshed about every 30 minutes, with a "Refresh now". Covers a year back and two years ahead.
 - **Auth**: username and password. Only users created on the server can sign in. There's no sign-up page. Sessions last a year.
 
 Stack: Node ≥ 20, Express 5, SQLite (better-sqlite3), vanilla JS front end with no build step. SortableJS handles drag-to-reorder.
@@ -23,6 +28,7 @@ Stack: Node ≥ 20, Express 5, SQLite (better-sqlite3), vanilla JS front end wit
 
 ```bash
 npm install
+npm test                           # unit + API tests (the feed test reads a public Google holiday calendar)
 npm run add-user -- brian          # prompts for a password (min 10 chars)
 npm run seed                       # optional: load the starting lists
 COOKIE_SECURE=false npm start      # http://127.0.0.1:3000
@@ -70,13 +76,26 @@ sqlite3 /opt/shared-notes/data/notes.db ".backup '/var/backups/notes-$(date +%F)
 - HSTS is sent, so browsers always use HTTPS for the site.
 - There's a strict Content-Security-Policy with no inline scripts and no third-party hosts.
 - The app sends `noindex` so search engines don't list it.
+- Calendar feeds are fetched by the server from addresses people type in, so `lib/safe-fetch.js` guards against server-side request forgery: http(s)/webcal only; every resolved address must be public (no loopback, private, link-local, metadata or this machine's own addresses), and the connection goes to the address that was checked; redirects are re-checked; 15 s and 5 MB limits (also after decompression). Feed parsing caps occurrences and repeat-rule steps.
+- Feed addresses often contain a secret token, so the API only ever returns the host (`url_hint`), and `scripts/pull-db.sh` blanks them in copies pulled to a laptop.
 
 ## Files
 
 ```
-server.js            API + static files
-db.js                SQLite schema
-public/              front end (index.html, app.js, api.js, styles.css, icons)
+server.js            entry point: headers, mounts the API, static files
+db.js                SQLite schema and migrations
+routes/auth.js       sign-in, sessions, rate limits, CSRF guard
+routes/notes.js      notes and checklist items
+routes/calendar.js   calendars, events, feed subscriptions and their background sync
+lib/util.js          shared helpers (ids, text cleaning, COLORS)
+lib/time.js          time zone conversion (how calendar times are stored is described here)
+lib/ics.js           reads .ics feeds into events (ical.js), with repeats and exceptions
+lib/safe-fetch.js    fetches user-supplied URLs safely (SSRF guard)
+test/                node --test: feeds, time zones, the SSRF guard, and the API on a throwaway DB
+public/              front end, native ES modules with no build step:
+  index.html, app.js (routing, sign-in, polling), core.js (state, saving, offline badge),
+  ui.js (DOM helpers, sheets), notes.js, calendar.js, api.js (API client + offline copy),
+  sw.js (service worker), styles.css, icons
 scripts/add-user.js  create user / reset password
 scripts/seed.js + seed-data.json   starting lists
 scripts/build-preview.js + mock-api.js   build a standalone preview.html (not needed in production)
@@ -93,11 +112,14 @@ deploy/              systemd + reverse proxy examples
 `PUT /notes/:id/order` (`{ids}`), `POST /notes/:id/check-all` (`{checked}`),
 `PATCH /notes/:id` also takes `todo_label`, `color` (one of red, orange, yellow, green, teal, blue, purple, pink, or null) and `tags` (the full set). `/me` and `/login` return `requestsId`, the id of the feature-request list. That list is left out of `GET /notes` and can't be deleted.
 
+Calendar: `GET /calendars`, `POST /calendars` (subscribe: `{url, name?, owner: 'me'|'shared', color?}`; the feed is read before it's saved), `PATCH /calendars/:id` (`name`, `color`, feeds also `url`), `DELETE /calendars/:id` (subscriptions only), `POST /calendars/:id/refresh`,
+`GET /events?from=YYYY-MM-DD&to=YYYY-MM-DD` (at most 400 days; padded ±14 h for time zones), `POST /events` (`{id, calendar_id, title, location?, notes?, all_day, start, end, tz?}`), `PATCH|DELETE /events/:id` (local calendars only). Times are UTC milliseconds; all-day events run from UTC midnight to UTC midnight, end exclusive.
+
 The client generates IDs (UUIDs), so a retried create never makes a duplicate. Each note has a `rev` counter that goes up on every change. Clients compare it to decide whether to redraw.
 
 ## Ideas for later
 
 - Sections inside a list (e.g. "Fruit & veg", "Pantry")
-- Offline queue, so changes made with no signal sync later
+- Calendar: repeating events, reminders (web push), linking events to notes, publishing Familia calendars as a feed for Apple Calendar, Google Calendar two-way sync (OAuth)
 - Push updates (SSE) instead of polling
 - Passkeys
