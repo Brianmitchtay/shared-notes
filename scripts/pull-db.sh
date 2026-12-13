@@ -1,11 +1,12 @@
 #!/bin/sh
 # Copies a consistent snapshot of the live database to this machine:
 # a timestamped backup in backups/, plus data/notes.db for running locally.
-#   scripts/pull-db.sh [ssh-host]     (default: $SN_HOST or Contabo-Notes)
+#   scripts/pull-db.sh <ssh-host>     (or set SN_HOST)
 # Read-only on the server. Copying notes.db directly could catch it mid-write
 # (WAL mode), so the server serializes a snapshot to stdout instead.
 set -eu
-HOST="${1:-${SN_HOST:-Contabo-Notes}}"
+HOST="${1:-${SN_HOST:-}}"
+if [ -z "$HOST" ]; then echo "usage: $0 <ssh-host>   (or set SN_HOST)" >&2; exit 1; fi
 cd "$(dirname "$0")/.."
 mkdir -p backups data
 OUT="backups/notes-$(date +%Y-%m-%d-%H%M%S).db"

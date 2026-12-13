@@ -1,0 +1,17 @@
+#!/bin/sh
+# Blocks commits that would publish private details (the repo is public).
+# The terms live in .private-terms, one per line, which is never committed.
+# Enable once per clone: git config core.hooksPath .githooks
+[ -f .private-terms ] || exit 0
+hits=$(git diff --cached -U0 --no-color | grep '^+' | grep -v '^+++' | grep -inF -f .private-terms)
+if [ -n "$hits" ]; then
+  echo "Commit blocked: staged changes contain terms from .private-terms:" >&2
+  echo "$hits" >&2
+  echo "Move those details to CLAUDE.local.md (not committed)." >&2
+  exit 1
+fi
+# Same check for file names being added.
+if git diff --cached --name-only | grep -iqF -f .private-terms; then
+  echo "Commit blocked: a staged file name contains a private term." >&2
+  exit 1
+fi

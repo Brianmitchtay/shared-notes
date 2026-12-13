@@ -38,7 +38,9 @@ COOKIE_SECURE=false npm start      # http://127.0.0.1:3000
 
 ## Updating the live site
 
-After the first install, deploys come from GitHub. Push to `main`, then run `ssh <server> 'sh /opt/shared-notes/scripts/deploy.sh'`. See CLAUDE.md for the whole flow, from pulling the data to reviewing on localhost to deploying.
+After the first install, deploys come from GitHub. Push to `main`, then run `ssh <deploy-host> 'sh /opt/shared-notes/scripts/deploy.sh'`. See CLAUDE.md for the whole flow, from pulling the data to reviewing on localhost to deploying.
+
+This repo is public, so nothing specific to the live server (domain, host, SSH details) is committed. Those details go in `CLAUDE.local.md`, which is git-ignored. A pre-commit hook (`.githooks/pre-commit`, enabled with `git config core.hooksPath .githooks`) blocks commits that contain any term listed in the also-ignored `.private-terms`.
 
 ## First install
 

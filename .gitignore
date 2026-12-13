@@ -4,3 +4,5 @@ preview.html
 *.db
 *.db-*
 backups/
+CLAUDE.local.md
+.private-terms

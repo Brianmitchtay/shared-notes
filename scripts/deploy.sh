@@ -1,11 +1,11 @@
 #!/bin/sh
 # Runs ON THE SERVER: updates /opt/shared-notes to the latest main on GitHub,
 # snapshots the database, installs dependencies if they changed, restarts.
-#   From your Mac:  ssh Contabo-Notes 'sh /opt/shared-notes/scripts/deploy.sh'
-#   As root:        sudo -u notes sh /opt/shared-notes/scripts/deploy.sh
-# Runs as the app user `notes`, which owns /opt/shared-notes and may only
-# `sudo systemctl restart shared-notes` and read the app's log
-# (/etc/sudoers.d/shared-notes).
+#   Over SSH:  ssh <deploy-host> 'sh /opt/shared-notes/scripts/deploy.sh'
+#   As root:   sudo -u notes sh /opt/shared-notes/scripts/deploy.sh
+# Runs as the app user `notes`, which owns /opt/shared-notes. It needs sudo
+# only for `systemctl restart shared-notes` and reading the app's log (see
+# "First install" in README.md).
 # Everything is inside main() so the shell has read the whole file before
 # `git merge` can replace it.
 set -eu
